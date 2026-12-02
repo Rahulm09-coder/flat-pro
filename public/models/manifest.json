@@ -1,0 +1,4 @@
+{
+  "customModelUrl": null,
+  "description": "Set customModelUrl to a .glb or .gltf path (e.g. /models/apartment.glb) to override the built-in procedural 2BHK architectural interior."
+}
