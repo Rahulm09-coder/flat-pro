@@ -227,6 +227,8 @@ export function FlatmatesNetworkGlobe({ compact = false }: FlatmatesNetworkGlobe
       resizeObserver.disconnect();
       globe?.destroy();
       globeRef.current = null;
+      const glCtx = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
+      glCtx?.getExtension('WEBGL_lose_context')?.loseContext();
       host.replaceChildren();
     };
   }, [arcs]);

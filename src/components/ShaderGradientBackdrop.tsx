@@ -10,9 +10,10 @@ interface ShaderGradientBackdropProps {
 }
 
 /**
- * Living atmospheric ShaderGradient backdrop powered by the 3D cnoise
- * undulating surface algorithm using warm terracotta, sand & plaster tones.
- * Automatically pauses WebGL rendering when off-screen via IntersectionObserver.
+ * Lightweight WebGL undulating ShaderGradient backdrop using the 3D cnoise
+ * gradient algorithm with warm terracotta, sand & plaster tones.
+ * Explicitly releases its WebGL context on unmount so React 19 StrictMode
+ * remounts never exhaust browser WebGL context slots.
  */
 export function ShaderGradientBackdrop({
   colors = ['#E6D5C3', '#C86D51', '#F4EFEA'],
@@ -35,80 +36,114 @@ export function ShaderGradientBackdrop({
     let isVisible = true;
     let rafId = 0;
 
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: true,
-        powerPreference: 'low-power',
-      });
-    } catch {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, depth: false })
+      ?? canvas.getContext('webgl', { alpha: true, antialias: false, depth: false });
+
+    if (!gl) {
+      host.style.background = `radial-gradient(circle at 30% 30%, ${colorsRef.current[0]}, ${colorsRef.current[1]} 55%, ${colorsRef.current[2]})`;
+      host.style.opacity = String(opacity);
       return;
     }
 
-    const width = Math.max(1, host.clientWidth);
-    const height = Math.max(1, host.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    renderer.setSize(width, height);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    host.appendChild(renderer.domElement);
+    host.replaceChildren(canvas);
 
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 30);
-    camera.position.set(0, 0, 3.6);
+    const vsSource = `
+      attribute vec2 aPos;
+      varying vec2 vUv;
+      void main() {
+        vUv = aPos * 0.5 + 0.5;
+        gl_Position = vec4(aPos, 0.0, 1.0);
+      }
+    `;
 
-    const uniforms = {
-      uTime: { value: 0 },
-      uSpeed: { value: speed },
-      uC1: { value: new THREE.Color(colorsRef.current[0]) },
-      uC2: { value: new THREE.Color(colorsRef.current[1]) },
-      uC3: { value: new THREE.Color(colorsRef.current[2]) },
-      uOpacity: { value: opacity },
+    const fsSource = `
+      precision mediump float;
+      uniform float uTime;
+      uniform float uSpeed;
+      uniform vec3 uC1;
+      uniform vec3 uC2;
+      uniform vec3 uC3;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      ${SHADER_GRADIENT_NOISE_GLSL}
+      void main() {
+        float t = uTime * uSpeed;
+        float wave = cnoise(vec3((vUv - 0.5) * 2.2, t));
+        float mx = smoothstep(-0.7, 0.7, (vUv.x - 0.5) * 1.4 + wave * 0.65);
+        float my = smoothstep(-0.7, 0.7, (vUv.y - 0.5) * 1.4 + wave * 0.45);
+        vec3 base = mix(uC1, uC2, mx);
+        vec3 finalCol = mix(base, uC3, my * 0.75);
+        float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        finalCol += (grain - 0.5) * 0.02;
+        gl_FragColor = vec4(finalCol, uOpacity);
+      }
+    `;
+
+    const compile = (type: number, src: string) => {
+      const sh = gl.createShader(type);
+      if (!sh) return null;
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        gl.deleteShader(sh);
+        return null;
+      }
+      return sh;
     };
 
-    const geometry = new THREE.PlaneGeometry(7.5, 5.2, 42, 32);
-    const material = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      uniforms,
-      vertexShader: `
-        uniform float uTime;
-        uniform float uSpeed;
-        varying vec3 vPos;
-        varying float vWave;
-        ${SHADER_GRADIENT_NOISE_GLSL}
-        void main() {
-          float t = uTime * uSpeed;
-          float n = cnoise(vec3(position.xy * 0.58, t));
-          vWave = n;
-          vec3 displaced = position + normal * n * 0.42;
-          vPos = displaced;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 uC1;
-        uniform vec3 uC2;
-        uniform vec3 uC3;
-        uniform float uOpacity;
-        varying vec3 vPos;
-        varying float vWave;
-        void main() {
-          float mx = smoothstep(-2.4, 2.4, vPos.x + vWave * 0.9);
-          float my = smoothstep(-1.8, 1.8, vPos.y + vWave * 0.55);
-          vec3 base = mix(uC1, uC2, mx);
-          vec3 finalCol = mix(base, uC3, my * 0.72);
-          // Subtle warm film grain
-          float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-          finalCol += (grain - 0.5) * 0.025;
-          gl_FragColor = vec4(finalCol, uOpacity);
-        }
-      `,
-    });
+    const vs = compile(gl.VERTEX_SHADER, vsSource);
+    const fs = compile(gl.FRAGMENT_SHADER, fsSource);
+    const prog = vs && fs ? gl.createProgram() : null;
+    if (!prog || !vs || !fs) {
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      host.replaceChildren();
+      return;
+    }
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
 
-    const plane = new THREE.Mesh(geometry, material);
-    plane.rotation.x = -0.22;
-    scene.add(plane);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      gl.deleteProgram(prog);
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      host.replaceChildren();
+      return;
+    }
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+    const locPos = gl.getAttribLocation(prog, 'aPos');
+    gl.enableVertexAttribArray(locPos);
+    gl.vertexAttribPointer(locPos, 2, gl.FLOAT, false, 0, 0);
+
+    const uTimeLoc = gl.getUniformLocation(prog, 'uTime');
+    const uSpeedLoc = gl.getUniformLocation(prog, 'uSpeed');
+    const uC1Loc = gl.getUniformLocation(prog, 'uC1');
+    const uC2Loc = gl.getUniformLocation(prog, 'uC2');
+    const uC3Loc = gl.getUniformLocation(prog, 'uC3');
+    const uOpacityLoc = gl.getUniformLocation(prog, 'uOpacity');
+
+    const c1 = new THREE.Color(colorsRef.current[0]);
+    const c2 = new THREE.Color(colorsRef.current[1]);
+    const c3 = new THREE.Color(colorsRef.current[2]);
+    const t1 = new THREE.Color();
+    const t2 = new THREE.Color();
+    const t3 = new THREE.Color();
+
+    const syncSize = () => {
+      const w = Math.max(1, Math.round(host.clientWidth));
+      const h = Math.max(1, Math.round(host.clientHeight));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+        gl.viewport(0, 0, w, h);
+      }
+    };
+    syncSize();
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -118,27 +153,31 @@ export function ShaderGradientBackdrop({
     );
     observer.observe(host);
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!host) return;
-      const w = Math.max(1, host.clientWidth);
-      const h = Math.max(1, host.clientHeight);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    });
+    const resizeObserver = new ResizeObserver(syncSize);
     resizeObserver.observe(host);
 
-    const clock = new THREE.Clock();
+    const startTime = performance.now();
     const renderFrame = () => {
       if (disposed) return;
       rafId = requestAnimationFrame(renderFrame);
       if (!isVisible || document.hidden) return;
 
-      uniforms.uTime.value = clock.getElapsedTime();
-      uniforms.uC1.value.lerp(new THREE.Color(colorsRef.current[0]), 0.04);
-      uniforms.uC2.value.lerp(new THREE.Color(colorsRef.current[1]), 0.04);
-      uniforms.uC3.value.lerp(new THREE.Color(colorsRef.current[2]), 0.04);
-      renderer.render(scene, camera);
+      const elapsed = (performance.now() - startTime) * 0.001;
+      t1.set(colorsRef.current[0]);
+      t2.set(colorsRef.current[1]);
+      t3.set(colorsRef.current[2]);
+      c1.lerp(t1, 0.05);
+      c2.lerp(t2, 0.05);
+      c3.lerp(t3, 0.05);
+
+      gl.useProgram(prog);
+      gl.uniform1f(uTimeLoc, elapsed);
+      gl.uniform1f(uSpeedLoc, speed);
+      gl.uniform3f(uC1Loc, c1.r, c1.g, c1.b);
+      gl.uniform3f(uC2Loc, c2.r, c2.g, c2.b);
+      gl.uniform3f(uC3Loc, c3.r, c3.g, c3.b);
+      gl.uniform1f(uOpacityLoc, opacity);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
     };
     renderFrame();
 
@@ -147,12 +186,10 @@ export function ShaderGradientBackdrop({
       cancelAnimationFrame(rafId);
       observer.disconnect();
       resizeObserver.disconnect();
-      geometry.dispose();
-      material.dispose();
-      renderer.dispose();
-      if (renderer.domElement.parentNode === host) {
-        host.removeChild(renderer.domElement);
-      }
+      gl.deleteBuffer(buf);
+      gl.deleteProgram(prog);
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      host.replaceChildren();
     };
   }, [opacity, speed]);
 

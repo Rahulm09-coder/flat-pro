@@ -696,6 +696,7 @@ export function FlatmatesViewport({
       roomEnv.dispose();
       pmrem.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer.forceContextLoss();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

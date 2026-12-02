@@ -23,6 +23,7 @@ import { PageRoadHud } from './components/PageRoadHud';
 import { FeatureWidgetDrawer } from './components/FeatureWidgetDrawer';
 import { BalconyLandingOverlay } from './components/BalconyLandingOverlay';
 import { LiveDashboardModal } from './components/LiveDashboardModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import type {
   FlatmatesAppActions,
   FlatmatesAppState,
@@ -182,19 +183,21 @@ export function App() {
 
   return (
     <div className={`app-root phase-${phase}`}>
-      <FlatmatesViewport
-        phase={phase}
-        activePin={activePin}
-        spinMode={spinMode}
-        onPhaseChange={setPhase}
-        onEntranceTick={setEntranceProgress}
-        onRoadProgress={handleRoadProgress}
-        onSelectPin={handleSelectPin}
-        onSpinModeChange={setSpinMode}
-        onUserScrollRelease={handleUserScrollRelease}
-        onReady={handleReady}
-        scrollTrackRef={scrollTrackRef}
-      />
+      <ErrorBoundary>
+        <FlatmatesViewport
+          phase={phase}
+          activePin={activePin}
+          spinMode={spinMode}
+          onPhaseChange={setPhase}
+          onEntranceTick={setEntranceProgress}
+          onRoadProgress={handleRoadProgress}
+          onSelectPin={handleSelectPin}
+          onSpinModeChange={setSpinMode}
+          onUserScrollRelease={handleUserScrollRelease}
+          onReady={handleReady}
+          scrollTrackRef={scrollTrackRef}
+        />
+      </ErrorBoundary>
 
       <div
         ref={scrollTrackRef}
@@ -211,7 +214,7 @@ export function App() {
       />
 
       <PortalHero
-        visible={phase === 'portal'}
+        visible={phase === 'portal' && !dashboardOpen}
         onStepInside={handleStepInside}
         onSkipIntro={handleSkipIntro}
       />
@@ -259,15 +262,17 @@ export function App() {
         onSelectZone={handleJumpToZone}
       />
 
-      <LiveDashboardModal
-        open={dashboardOpen}
-        state={appState}
-        actions={appActions}
-        onClose={() => setDashboardOpen(false)}
-        onUploadGlb={(file) =>
-          controllerRef.current ? controllerRef.current.loadGlbFile(file) : Promise.resolve(false)
-        }
-      />
+      <ErrorBoundary>
+        <LiveDashboardModal
+          open={dashboardOpen}
+          state={appState}
+          actions={appActions}
+          onClose={() => setDashboardOpen(false)}
+          onUploadGlb={(file) =>
+            controllerRef.current ? controllerRef.current.loadGlbFile(file) : Promise.resolve(false)
+          }
+        />
+      </ErrorBoundary>
     </div>
   );
 }

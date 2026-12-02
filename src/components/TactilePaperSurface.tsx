@@ -7,6 +7,7 @@ import {
   defaultObjectSizing,
   defaultPatternSizing,
   ditheringFragmentShader,
+  emptyPixel,
   getShaderColorFromString,
   getShaderNoiseTexture,
   paperTextureFragmentShader,
@@ -20,15 +21,15 @@ interface TactilePaperSurfaceProps {
   className?: string;
 }
 
-// Cap active Paper Shader WebGL2 contexts so the main Three.js 3D room scene never loses context
-const MAX_ACTIVE_PAPER_SHADERS = 3;
+// Keep active Paper Shader WebGL2 contexts strictly bounded so main 3D & Globe contexts stay healthy
+const MAX_ACTIVE_PAPER_SHADERS = 2;
 let activePaperShaderCount = 0;
 
 /**
  * Tactile architectural Paper Shader overlay powered by @paper-design/shaders.
  * - Uses IntersectionObserver to mount only while visible.
  * - Cancels cleanly across React 19 StrictMode double-mounts without leaking WebGL2 contexts.
- * - Falls back seamlessly to CSS architectural grain if WebGL2 context budget is reached.
+ * - Falls back smoothly to CSS architectural grain if WebGL2 context budget is reached.
  */
 export function TactilePaperSurface({
   variant = 'paper',
@@ -37,7 +38,6 @@ export function TactilePaperSurface({
 }: TactilePaperSurfaceProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [inView, setInView] = useState(false);
-  const [fallbackCss, setFallbackCss] = useState(false);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -58,7 +58,7 @@ export function TactilePaperSurface({
     if (!inView || !el) return;
 
     if (activePaperShaderCount >= MAX_ACTIVE_PAPER_SHADERS) {
-      setFallbackCss(true);
+      el.classList.add('is-fallback');
       return;
     }
 
@@ -70,7 +70,7 @@ export function TactilePaperSurface({
       try {
         if (variant === 'dither') {
           if (cancelled || activePaperShaderCount >= MAX_ACTIVE_PAPER_SHADERS) {
-            if (!cancelled) setFallbackCss(true);
+            if (!cancelled) el.classList.add('is-fallback');
             return;
           }
           activePaperShaderCount++;
@@ -100,16 +100,20 @@ export function TactilePaperSurface({
             1,
             800000
           );
-          setFallbackCss(false);
+          el.classList.remove('is-fallback');
           return;
         }
 
+        const blankImg = new Image();
+        blankImg.src = emptyPixel;
         const noiseImg = getShaderNoiseTexture();
-        if (noiseImg) {
-          await noiseImg.decode().catch(() => undefined);
-        }
+        await Promise.all([
+          blankImg.decode().catch(() => undefined),
+          noiseImg ? noiseImg.decode().catch(() => undefined) : Promise.resolve(),
+        ]);
+
         if (cancelled || activePaperShaderCount >= MAX_ACTIVE_PAPER_SHADERS) {
-          if (!cancelled) setFallbackCss(true);
+          if (!cancelled) el.classList.add('is-fallback');
           return;
         }
         activePaperShaderCount++;
@@ -118,7 +122,7 @@ export function TactilePaperSurface({
           el,
           paperTextureFragmentShader,
           {
-            u_image: '',
+            u_image: blankImg,
             u_isImage: false,
             u_colorBack: getShaderColorFromString('#F4EFE6'),
             u_colorPaper: getShaderColorFromString('#FBF8F2'),
@@ -161,13 +165,13 @@ export function TactilePaperSurface({
           800000,
           ['u_image']
         );
-        setFallbackCss(false);
+        el.classList.remove('is-fallback');
       } catch {
         if (counted) {
           activePaperShaderCount = Math.max(0, activePaperShaderCount - 1);
           counted = false;
         }
-        if (!cancelled) setFallbackCss(true);
+        if (!cancelled) el.classList.add('is-fallback');
       }
     };
 
@@ -188,7 +192,7 @@ export function TactilePaperSurface({
   return (
     <div
       ref={hostRef}
-      className={`tactile-paper-overlay ${variant === 'dither' ? 'is-dither' : 'is-paper'} ${fallbackCss ? 'is-fallback' : ''} ${className}`}
+      className={`tactile-paper-overlay ${variant === 'dither' ? 'is-dither' : 'is-paper'} ${className}`}
       aria-hidden="true"
     />
   );
