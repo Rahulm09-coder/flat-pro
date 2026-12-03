@@ -452,7 +452,7 @@ select {
 }
 
 /* ========================================================
-   3D WORLD-ANCHORED EDITORIAL PINS
+   3D WORLD-ANCHORED OVERSIZED TACTILE EDITORIAL BUTTONS
    ======================================================== */
 .pin-overlay-layer {
   position: fixed;
@@ -460,9 +460,12 @@ select {
   z-index: 15;
   pointer-events: none;
   overflow: hidden;
+  perspective: 900px;
 }
 
-.anchor-pin {
+.editorial-3d-btn {
+  --mx: 0;
+  --my: 0;
   position: absolute;
   top: 0;
   left: 0;
@@ -473,61 +476,197 @@ select {
   border: 0;
   padding: 0;
   cursor: pointer;
-  transition: opacity 0.28s ease;
+  transition: opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform, opacity;
+  transform-style: preserve-3d;
 }
 
-.anchor-pin__card {
+.editorial-3d-btn__surface {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  min-width: 228px;
+  max-width: 260px;
+  padding: 13px 16px;
+  border-radius: 18px;
   background-color: var(--paper);
   border: 1px solid rgba(28, 25, 23, 0.22);
-  border-radius: 12px;
-  padding: 7px 12px;
-  box-shadow: var(--shadow-pin);
+  box-shadow: 0 16px 36px rgba(28, 25, 23, 0.16), 0 2px 6px rgba(28, 25, 23, 0.08);
   text-align: left;
-  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+  transform: translate3d(0, 22px, 0) rotateX(11deg) scale(0.94);
+  filter: blur(4px);
+  transition:
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.25s ease,
+    box-shadow 0.32s ease;
 }
 
-.anchor-pin:hover .anchor-pin__card,
-.anchor-pin.is-selected .anchor-pin__card {
-  border-color: var(--terracotta);
+.editorial-3d-btn.is-hero .editorial-3d-btn__surface {
+  min-width: 268px;
+  max-width: 304px;
+  padding: 16px 19px;
+  border-color: rgba(200, 109, 81, 0.48);
+  box-shadow: 0 22px 48px rgba(28, 25, 23, 0.2), 0 4px 12px rgba(200, 109, 81, 0.14);
+}
+
+.editorial-3d-btn.is-revealed .editorial-3d-btn__surface {
+  transform:
+    translate3d(calc(var(--mx) * 5px), calc(var(--my) * 4px), 0) rotateX(calc(var(--my) * -3.5deg)) rotateY(calc(var(--mx) * 3.5deg)) scale(1);
+  filter: blur(0px);
+}
+
+.editorial-3d-btn:hover .editorial-3d-btn__surface,
+.editorial-3d-btn.is-selected .editorial-3d-btn__surface {
+  border-color: #C86D51;
   background-color: #FFFDF8;
-  transform: translateY(-2px);
+  transform:
+    translate3d(calc(var(--mx) * 8px), calc(var(--my) * 6px - 5px), 16px) rotateX(calc(var(--my) * -5deg)) rotateY(calc(var(--mx) * 5deg)) scale(1.03);
+  box-shadow: 0 28px 56px rgba(28, 25, 23, 0.24), 0 8px 20px rgba(200, 109, 81, 0.2);
 }
 
-.anchor-pin__badge {
+.editorial-3d-btn__grain {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.42;
+  background-image: radial-gradient(rgba(28, 25, 23, 0.08) 0.75px, transparent 0.75px);
+  background-size: 6px 6px;
+  transition: opacity 0.28s ease, transform 0.35s ease;
+}
+
+.editorial-3d-btn:hover .editorial-3d-btn__grain {
+  opacity: 0.65;
+  transform: scale(1.05);
+}
+
+.editorial-3d-btn__inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.editorial-3d-btn__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.editorial-3d-btn__badge {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.09em;
+  color: #C86D51;
+  font-weight: 600;
+}
+
+.editorial-avatar-stack {
+  display: inline-flex;
+  align-items: center;
+}
+
+.editorial-mini-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--paper);
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: -6px;
+}
+
+.editorial-mini-avatar:first-child {
+  margin-left: 0;
+}
+
+.editorial-status-chip {
   font-family: var(--mono);
   font-size: 9px;
-  letter-spacing: 0.08em;
-  color: var(--terracotta);
-  font-weight: 500;
-}
-
-.anchor-pin__title {
-  font-size: 12.5px;
-  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--sage);
+  background-color: var(--paper-warm);
   color: var(--ink);
   white-space: nowrap;
 }
 
-.anchor-pin__stem {
-  width: 1px;
-  height: 18px;
+.editorial-3d-btn__title {
+  font-family: var(--serif);
+  font-size: 22px;
+  line-height: 1.05;
+  font-weight: 400;
+  color: var(--ink);
+}
+
+.editorial-3d-btn.is-hero .editorial-3d-btn__title {
+  font-size: 27px;
+}
+
+.editorial-3d-btn__sub {
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: var(--ink-muted);
+}
+
+.editorial-3d-btn__cta {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background-color: var(--ink);
+  color: var(--paper);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition: color 0.2s ease, transform 0.25s ease;
+}
+
+.editorial-3d-btn__cta::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 999px;
+  background-color: #C86D51;
+  transform: scale(0.12);
+  opacity: 0;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+}
+
+.editorial-3d-btn:hover .editorial-3d-btn__cta::before,
+.editorial-3d-btn.is-selected .editorial-3d-btn__cta::before {
+  transform: scale(1.06);
+  opacity: 1;
+}
+
+.editorial-3d-btn__stem {
+  width: 1.5px;
+  height: 20px;
   background-color: rgba(28, 25, 23, 0.45);
 }
 
-.anchor-pin__dot {
+.editorial-3d-btn__dot {
   position: absolute;
-  bottom: -4px;
-  width: 9px;
-  height: 9px;
+  bottom: -5px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  background-color: var(--terracotta);
+  background-color: #C86D51;
   border: 2px solid var(--paper);
-  box-shadow: 0 2px 6px rgba(28, 25, 23, 0.35);
+  box-shadow: 0 2px 8px rgba(28, 25, 23, 0.35);
 }
 
 /* ========================================================
@@ -1717,6 +1856,31 @@ select {
     padding: 6px 10px 6px 14px;
     font-size: 11px;
   }
+
+  .editorial-3d-btn__surface {
+    min-width: 178px;
+    max-width: 212px;
+    padding: 10px 12px;
+    border-radius: 14px;
+  }
+
+  .editorial-3d-btn.is-hero .editorial-3d-btn__surface {
+    min-width: 198px;
+    max-width: 232px;
+    padding: 12px 14px;
+  }
+
+  .editorial-3d-btn__title {
+    font-size: 18px;
+  }
+
+  .editorial-3d-btn.is-hero .editorial-3d-btn__title {
+    font-size: 21px;
+  }
+
+  .editorial-3d-btn__sub {
+    font-size: 10.5px;
+  }
 }
 
 /* ========================================================
@@ -1819,27 +1983,42 @@ select {
   opacity: 1;
 }
 
-.anchor-pin__card {
-  position: relative;
-  overflow: hidden;
+.fm-vibe-mini-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 6px;
 }
 
-.anchor-pin__card::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 100%;
-  height: 2px;
-  background-color: var(--terracotta);
-  transform: scaleX(0);
-  transform-origin: left center;
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+.fm-vibe-mini-tags span {
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background-color: var(--paper);
+  border: 1px solid var(--ink-faint);
+  color: var(--ink);
 }
 
-.anchor-pin:hover .anchor-pin__card::after,
-.anchor-pin.is-selected .anchor-pin__card::after {
-  transform: scaleX(1);
+.fm-expense-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.fm-payer-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 /* 360° Spin UI Controls */

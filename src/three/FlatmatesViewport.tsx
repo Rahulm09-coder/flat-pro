@@ -6,8 +6,12 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
 import {
   ANCHOR_PINS,
+  INITIAL_CANDIDATES,
+  QUIET_MODES,
   ROOM_ZONES,
   type AnchorPinConfig,
+  type ExpenseItem,
+  type QuietModeId,
   type RoomZoneId,
 } from '../data/apartmentData';
 import { createApartmentTextures } from './textures';
@@ -18,6 +22,7 @@ import {
 } from './shaders';
 import { checkManifestAndBuildApartment, loadOptionalGlbOverride } from './apartmentBuilder';
 import { createCameraRailRig } from './cameraRig';
+import { TactilePaperSurface } from '../components/TactilePaperSurface';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -34,10 +39,15 @@ interface FlatmatesViewportProps {
   phase: ExperiencePhase;
   activePin: AnchorPinConfig | null;
   spinMode: boolean;
+  selectedCandidateId: string;
+  expenses: ExpenseItem[];
+  monthlyRent: number;
+  quietMode: QuietModeId;
   onPhaseChange: (next: ExperiencePhase) => void;
   onEntranceTick: (progress: number) => void;
   onRoadProgress: (progress: number, zoneId: RoomZoneId) => void;
   onSelectPin: (pin: AnchorPinConfig) => void;
+  onSelectRoommateCard: (candidateId: string) => void;
   onSpinModeChange: (active: boolean) => void;
   onUserScrollRelease?: () => void;
   onReady: (controller: TourController) => void;
@@ -58,10 +68,15 @@ export function FlatmatesViewport({
   phase,
   activePin,
   spinMode,
+  selectedCandidateId,
+  expenses,
+  monthlyRent,
+  quietMode,
   onPhaseChange,
   onEntranceTick,
   onRoadProgress,
   onSelectPin,
+  onSelectRoommateCard,
   onSpinModeChange,
   onUserScrollRelease,
   onReady,
@@ -75,10 +90,13 @@ export function FlatmatesViewport({
   const stateRef = useRef({
     phase: phase as ExperiencePhase,
     entranceT: 0,
-    roadT: 0,
+    targetRoadT: 0,
+    smoothRoadT: 0,
     doorAngle: 0,
     focusMix: 0,
     activePin: null as AnchorPinConfig | null,
+    selectedCandidateId,
+    hoveredCardId: null as string | null,
     targetPinPos: new THREE.Vector3(),
     targetPinLook: new THREE.Vector3(),
     spinMode: false,
@@ -95,6 +113,8 @@ export function FlatmatesViewport({
     smoothPointerY: 0,
     lastZoneId: 'entry' as RoomZoneId,
     currentCamPos: new THREE.Vector3(0, 1.56, 10.65),
+    dampedCamPos: new THREE.Vector3(0, 1.56, 10.65),
+    dampedCamLook: new THREE.Vector3(0, 1.58, 6.2),
   });
 
   const lenisRef = useRef<Lenis | null>(null);
@@ -108,6 +128,7 @@ export function FlatmatesViewport({
     onEntranceTick,
     onRoadProgress,
     onSelectPin,
+    onSelectRoommateCard,
     onSpinModeChange,
     onUserScrollRelease,
     onReady,
@@ -118,11 +139,16 @@ export function FlatmatesViewport({
       onEntranceTick,
       onRoadProgress,
       onSelectPin,
+      onSelectRoommateCard,
       onSpinModeChange,
       onUserScrollRelease,
       onReady,
     };
   });
+
+  useEffect(() => {
+    stateRef.current.selectedCandidateId = selectedCandidateId;
+  }, [selectedCandidateId]);
 
   // Sync 360 Spin mode activation & initialize seamless spherical orbit around current room
   useEffect(() => {
@@ -143,7 +169,7 @@ export function FlatmatesViewport({
         -0.2,
         0.25
       );
-      st.spinYawVel = 0.008; // Gentle initial turn cue
+      st.spinYawVel = 0.008;
       st.spinPitchVel = 0;
     }
   }, [spinMode]);
@@ -157,7 +183,8 @@ export function FlatmatesViewport({
       entranceTlRef.current?.kill();
       focusTweenRef.current?.kill();
       st.entranceT = 0;
-      st.roadT = 0;
+      st.targetRoadT = 0;
+      st.smoothRoadT = 0;
       st.doorAngle = 0;
       st.focusMix = 0;
       st.spinMode = false;
@@ -170,6 +197,8 @@ export function FlatmatesViewport({
     if (phase === 'entering') {
       entranceTlRef.current?.kill();
       st.entranceT = 0;
+      st.targetRoadT = 0;
+      st.smoothRoadT = 0;
       st.focusMix = 0;
       st.spinMode = false;
       st.spinMix = 0;
@@ -187,7 +216,8 @@ export function FlatmatesViewport({
         },
         onComplete: () => {
           st.entranceT = 1;
-          st.roadT = 0;
+          st.targetRoadT = 0;
+          st.smoothRoadT = 0;
           callbacksRef.current.onEntranceTick(1);
           callbacksRef.current.onPhaseChange('tour');
         },
@@ -202,7 +232,7 @@ export function FlatmatesViewport({
     }
   }, [phase]);
 
-  // Focus camera smoothly on a clicked 3D pin
+  // Focus camera smoothly on a clicked editorial 3D pin
   useEffect(() => {
     const st = stateRef.current;
     focusTweenRef.current?.kill();
@@ -214,7 +244,7 @@ export function FlatmatesViewport({
       const proxy = { mix: st.focusMix };
       focusTweenRef.current = gsap.to(proxy, {
         mix: 1,
-        duration: 0.85,
+        duration: 0.9,
         ease: 'power3.out',
         onUpdate: () => {
           st.focusMix = proxy.mix;
@@ -224,7 +254,7 @@ export function FlatmatesViewport({
       const proxy = { mix: st.focusMix };
       focusTweenRef.current = gsap.to(proxy, {
         mix: 0,
-        duration: 0.7,
+        duration: 0.72,
         ease: 'power2.out',
         onUpdate: () => {
           st.focusMix = proxy.mix;
@@ -250,7 +280,7 @@ export function FlatmatesViewport({
     if (!track) return;
 
     const lenis = new Lenis({
-      duration: 1.25,
+      duration: 1.3,
       easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
       smoothWheel: true,
       touchMultiplier: 1.4,
@@ -259,7 +289,7 @@ export function FlatmatesViewport({
 
     const onLenisScroll = () => {
       ScrollTrigger.update();
-      if (Math.abs(lenis.velocity) > 0.35) {
+      if (Math.abs(lenis.velocity) > 0.32) {
         if (stateRef.current.activePin) {
           callbacksRef.current.onUserScrollRelease?.();
         }
@@ -283,7 +313,7 @@ export function FlatmatesViewport({
       scrub: true,
       onUpdate: (self) => {
         const p = THREE.MathUtils.clamp(self.progress, 0, 1);
-        stateRef.current.roadT = p;
+        stateRef.current.targetRoadT = p;
         const zone = getZoneFromProgress(p);
         stateRef.current.lastZoneId = zone;
         callbacksRef.current.onRoadProgress(p, zone);
@@ -344,10 +374,13 @@ export function FlatmatesViewport({
     scene.environmentIntensity = 0.24;
 
     const camera = new THREE.PerspectiveCamera(46, width / height, 0.12, 120);
+    let baseResponsiveFov = 46;
     const updateResponsiveFov = (w: number, h: number) => {
       const aspect = w / Math.max(1, h);
       camera.aspect = aspect;
-      camera.fov = aspect < 0.85 ? THREE.MathUtils.clamp(46 + (0.88 - aspect) * 34, 46, 62) : 46;
+      baseResponsiveFov =
+        aspect < 0.85 ? THREE.MathUtils.clamp(46 + (0.88 - aspect) * 34, 46, 62) : 46;
+      camera.fov = baseResponsiveFov;
       camera.updateProjectionMatrix();
     };
     updateResponsiveFov(width, height);
@@ -403,7 +436,7 @@ export function FlatmatesViewport({
           const maxScroll = Math.max(1, track.scrollHeight - window.innerHeight);
           lenisRef.current.scrollTo(clamped * maxScroll, { duration: 1.25 });
         } else {
-          stateRef.current.roadT = clamped;
+          stateRef.current.targetRoadT = clamped;
           callbacksRef.current.onRoadProgress(clamped, getZoneFromProgress(clamped));
         }
       },
@@ -432,9 +465,12 @@ export function FlatmatesViewport({
     };
     callbacksRef.current.onReady(controller);
 
-    // Drag gesture tracking for 360° Spin (respecting vertical page scroll on touch!)
+    const raycaster = new THREE.Raycaster();
+    const ndcPointer = new THREE.Vector2();
+
     const drag = {
       active: false,
+      moved: false,
       pointerId: -1,
       startX: 0,
       startY: 0,
@@ -444,10 +480,25 @@ export function FlatmatesViewport({
       pointerType: 'mouse',
     };
 
+    const raycastRoommateCard = (clientX: number, clientY: number): string | null => {
+      const rig = sceneRigRef.current;
+      if (!rig || rig.roommateCards.length === 0) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      ndcPointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      ndcPointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ndcPointer, camera);
+      const hitTargets = rig.roommateCards.map((c) => c.hitMesh);
+      const hits = raycaster.intersectObjects(hitTargets, false);
+      const first = hits[0];
+      if (!first) return null;
+      return (first.object.userData.roommateId as string | undefined) ?? null;
+    };
+
     const onPointerDown = (e: PointerEvent) => {
       const st = stateRef.current;
       if (st.phase !== 'tour' || st.activePin) return;
       drag.active = true;
+      drag.moved = false;
       drag.pointerId = e.pointerId;
       drag.startX = e.clientX;
       drag.startY = e.clientY;
@@ -463,19 +514,31 @@ export function FlatmatesViewport({
       stateRef.current.pointerX = nx;
       stateRef.current.pointerY = ny;
 
+      if (stateRef.current.phase === 'tour' && !drag.active) {
+        const hitCard = raycastRoommateCard(e.clientX, e.clientY);
+        stateRef.current.hoveredCardId = hitCard;
+        container.style.cursor = hitCard
+          ? 'pointer'
+          : stateRef.current.spinMode
+            ? 'grabbing'
+            : 'grab';
+      }
+
       if (!drag.active || e.pointerId !== drag.pointerId) return;
       const st = stateRef.current;
       if (st.phase !== 'tour' || st.activePin) return;
 
       const totalDx = e.clientX - drag.startX;
       const totalDy = e.clientY - drag.startY;
+      if (Math.hypot(totalDx, totalDy) > 6) {
+        drag.moved = true;
+      }
 
       if (drag.locked === 'undecided') {
-        if (drag.pointerType === 'mouse' && Math.hypot(totalDx, totalDy) > 5) {
+        if (drag.pointerType === 'mouse' && Math.hypot(totalDx, totalDy) > 6) {
           drag.locked = 'spin';
           if (!st.spinMode) callbacksRef.current.onSpinModeChange(true);
         } else if (drag.pointerType !== 'mouse') {
-          // On touch, only engage horizontal 360° spin if clearly horizontal, leaving vertical scroll free
           if (Math.abs(totalDx) > Math.abs(totalDy) * 1.35 && Math.abs(totalDx) > 10) {
             drag.locked = 'spin';
             if (!st.spinMode) callbacksRef.current.onSpinModeChange(true);
@@ -506,6 +569,12 @@ export function FlatmatesViewport({
 
     const onPointerUp = (e: PointerEvent) => {
       if (e.pointerId === drag.pointerId) {
+        if (!drag.moved && stateRef.current.phase === 'tour') {
+          const hitId = raycastRoommateCard(e.clientX, e.clientY);
+          if (hitId) {
+            callbacksRef.current.onSelectRoommateCard(hitId);
+          }
+        }
         drag.active = false;
         drag.locked = 'undecided';
       }
@@ -541,26 +610,68 @@ export function FlatmatesViewport({
       if (disposed) return;
       rafId = requestAnimationFrame(animate);
 
-      const elapsed = clock.getElapsedTime();
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.elapsedTime;
       const st = stateRef.current;
 
-      st.smoothPointerX += (st.pointerX - st.smoothPointerX) * 0.055;
-      st.smoothPointerY += (st.pointerY - st.smoothPointerY) * 0.055;
+      st.smoothPointerX += (st.pointerX - st.smoothPointerX) * 0.06;
+      st.smoothPointerY += (st.pointerY - st.smoothPointerY) * 0.06;
 
-      skyDome.update(elapsed, st.roadT);
+      // Smooth 0.072 weightless camera rail lerp damping along Page Road
+      const roadLerp = 1 - Math.pow(1 - 0.072, Math.max(0.5, dt * 60));
+      st.smoothRoadT += (st.targetRoadT - st.smoothRoadT) * roadLerp;
+      const glideSpeed = Math.abs(st.targetRoadT - st.smoothRoadT);
+
+      skyDome.update(elapsed, st.smoothRoadT);
       sunbeams.update(elapsed);
       dustMotes.update(elapsed);
 
       if (sceneRigRef.current) {
         const rig = sceneRigRef.current;
         rig.monsteraGroups.forEach((plant, idx) => {
-          plant.rotation.z = Math.sin(elapsed * 0.8 + idx) * 0.012;
+          plant.rotation.z = Math.sin(elapsed * 0.8 + idx) * 0.014;
         });
         rig.stringBulbs.forEach((bulb, idx) => {
           const mat = bulb.material as THREE.MeshStandardMaterial;
           if (idx === 0) {
             mat.emissiveIntensity = 2.0 + Math.sin(elapsed * 2.2) * 0.25;
           }
+        });
+
+        // Animate 3D Floating Roommate Portrait Cards (spring fan-forward + 360° mouse tilt + stagger float)
+        rig.roommateCards.forEach((card, idx) => {
+          const isSelected =
+            st.selectedCandidateId === card.id &&
+            (st.activePin?.widget === 'compatibility' || st.hoveredCardId === card.id);
+          const isHovered = st.hoveredCardId === card.id;
+          const targetForward = isSelected ? 0.38 : isHovered ? 0.16 : 0;
+
+          // Spring-damped forward pop
+          const force = (targetForward - card.forwardSpring) * 145;
+          card.forwardVel = (card.forwardVel + force * dt) * Math.exp(-13 * dt);
+          card.forwardSpring += card.forwardVel * dt;
+
+          // Subtle 360° tilt responding to cursor when hovered or focused
+          const targetTiltX = isHovered || isSelected ? -st.smoothPointerY * 0.14 : 0;
+          const targetTiltY = isHovered || isSelected ? st.smoothPointerX * 0.18 : 0;
+          card.tiltX += (targetTiltX - card.tiltX) * 0.1;
+          card.tiltY += (targetTiltY - card.tiltY) * 0.1;
+
+          const floatY = Math.sin(elapsed * 1.15 + idx * 1.55) * 0.022;
+          const nx = Math.sin(card.baseRotY);
+          const nz = Math.cos(card.baseRotY);
+
+          card.group.position.set(
+            card.basePos.x + nx * card.forwardSpring,
+            card.basePos.y + floatY,
+            card.basePos.z + nz * card.forwardSpring
+          );
+          card.group.rotation.y = card.baseRotY + card.tiltY;
+          card.group.rotation.x = card.tiltX;
+          const scaleTarget = isSelected ? 1.07 : isHovered ? 1.04 : 1.0;
+          card.group.scale.setScalar(
+            THREE.MathUtils.lerp(card.group.scale.x, scaleTarget, 0.12)
+          );
         });
       }
 
@@ -572,7 +683,7 @@ export function FlatmatesViewport({
         skyDome.portalGlowPlane.visible = true;
         finalPos.copy(basePos);
         finalPos.x += st.smoothPointerX * 0.06;
-        finalPos.y += -st.smoothPointerY * 0.035 + Math.sin(elapsed * 0.7) * 0.012;
+        finalPos.y += -st.smoothPointerY * 0.035 + Math.sin(elapsed * 0.72) * 0.015;
         finalLook.copy(baseLook);
         finalLook.x += st.smoothPointerX * 0.09;
         finalLook.y += -st.smoothPointerY * 0.04;
@@ -589,11 +700,10 @@ export function FlatmatesViewport({
           sceneRigRef.current.doorPivot.rotation.y = 1.62;
         }
         skyDome.portalGlowPlane.visible = false;
-        cameraRig.samplePageRoad(st.roadT, basePos, baseLook);
+        cameraRig.samplePageRoad(st.smoothRoadT, basePos, baseLook);
         finalPos.copy(basePos);
         finalLook.copy(baseLook);
 
-        // Smooth 360° Spin inertia blend
         const targetSpinMix = st.spinMode && !st.activePin ? 1 : 0;
         st.spinMix += (targetSpinMix - st.spinMix) * 0.09;
 
@@ -619,10 +729,18 @@ export function FlatmatesViewport({
           finalLook.lerp(spinLook, st.spinMix);
         }
 
-        const parallaxScale = (1 - st.focusMix) * (1 - st.spinMix);
-        finalPos.x += st.smoothPointerX * 0.055 * parallaxScale;
-        finalPos.y += -st.smoothPointerY * 0.03 * parallaxScale;
-        finalLook.x += st.smoothPointerX * 0.09 * parallaxScale;
+        // Organic handheld/breathing idle sway when scrolling settles
+        const idleFactor = THREE.MathUtils.clamp(1 - glideSpeed * 32, 0, 1);
+        const swayWeight = idleFactor * (1 - st.focusMix) * (1 - st.spinMix);
+        finalPos.x +=
+          st.smoothPointerX * 0.055 * (1 - st.focusMix) * (1 - st.spinMix) +
+          Math.sin(elapsed * 0.68) * 0.018 * swayWeight;
+        finalPos.y +=
+          -st.smoothPointerY * 0.03 * (1 - st.focusMix) * (1 - st.spinMix) +
+          Math.cos(elapsed * 0.52) * 0.014 * swayWeight;
+        finalLook.x +=
+          st.smoothPointerX * 0.09 * (1 - st.focusMix) * (1 - st.spinMix) +
+          Math.cos(elapsed * 0.44) * 0.02 * swayWeight;
 
         if (st.focusMix > 0.001 && st.activePin) {
           finalPos.lerp(st.targetPinPos, st.focusMix);
@@ -630,16 +748,33 @@ export function FlatmatesViewport({
         }
       }
 
-      st.currentCamPos.copy(finalPos);
-      camera.position.copy(finalPos);
-      camera.lookAt(finalLook);
+      // Dynamic FOV widens gently during fast inter-room glides, settling back on arrival
+      const speedFovBoost =
+        st.phase === 'tour'
+          ? THREE.MathUtils.clamp(glideSpeed * 74, 0, 5.8) * (1 - st.focusMix)
+          : st.phase === 'entering'
+            ? Math.sin(st.entranceT * Math.PI) * 3.8
+            : 0;
+      const targetFov = baseResponsiveFov + speedFovBoost;
+      if (Math.abs(targetFov - camera.fov) > 0.02) {
+        camera.fov += (targetFov - camera.fov) * 0.09;
+        camera.updateProjectionMatrix();
+      }
+
+      st.dampedCamPos.lerp(finalPos, st.phase === 'entering' ? 0.35 : 0.16);
+      st.dampedCamLook.lerp(finalLook, st.phase === 'entering' ? 0.35 : 0.16);
+      st.currentCamPos.copy(st.dampedCamPos);
+      camera.position.copy(st.dampedCamPos);
+      camera.lookAt(st.dampedCamLook);
 
       renderer.render(scene, camera);
 
+      // Project oversized tactile editorial 3D buttons at 60fps
       if (pinLayerRef.current) {
         const vpW = renderer.domElement.clientWidth;
         const vpH = renderer.domElement.clientHeight;
         const showPins = st.phase === 'tour' && !st.spinMode;
+        const isNarrowMobile = vpW < 560;
 
         ANCHOR_PINS.forEach((pin) => {
           const el = pinButtonRefs.current[pin.id];
@@ -648,31 +783,43 @@ export function FlatmatesViewport({
           if (!showPins) {
             el.style.opacity = '0';
             el.style.pointerEvents = 'none';
+            el.classList.remove('is-revealed');
             return;
           }
 
-          const delta = Math.abs(st.roadT - pin.zoneProgress);
+          const delta = Math.abs(st.smoothRoadT - pin.zoneProgress);
           const isFocused = st.activePin?.id === pin.id;
-          const zoneVisible = isFocused || delta < 0.22;
+          const visibilityWindow = isNarrowMobile ? 0.14 : 0.21;
+          const zoneVisible = isFocused || delta < visibilityWindow;
 
           pinWorldVec.set(pin.worldPos[0], pin.worldPos[1], pin.worldPos[2]);
           projVec.copy(pinWorldVec).project(camera);
 
           const inFront = projVec.z > -1 && projVec.z < 1;
-          const sx = (projVec.x * 0.5 + 0.5) * vpW;
-          const sy = (-projVec.y * 0.5 + 0.5) * vpH;
-          const onScreen = sx > 44 && sx < vpW - 44 && sy > 66 && sy < vpH - 96;
+          const rawX = (projVec.x * 0.5 + 0.5) * vpW;
+          const rawY = (-projVec.y * 0.5 + 0.5) * vpH;
 
-          if (!zoneVisible || !inFront || !onScreen) {
+          const padX = isNarrowMobile ? 105 : 145;
+          const sx = THREE.MathUtils.clamp(rawX, padX, Math.max(padX, vpW - padX));
+          const sy = THREE.MathUtils.clamp(rawY, 128, Math.max(140, vpH - 122));
+          const insideFrustum = rawX > -120 && rawX < vpW + 120 && rawY > -80 && rawY < vpH + 80;
+
+          if (!zoneVisible || !inFront || !insideFrustum) {
             el.style.opacity = '0';
             el.style.pointerEvents = 'none';
+            el.classList.remove('is-revealed');
             return;
           }
 
-          const fade = isFocused ? 1 : THREE.MathUtils.clamp(1 - (delta - 0.1) / 0.12, 0.25, 1);
+          const fade = isFocused
+            ? 1
+            : THREE.MathUtils.clamp(1 - (delta - 0.11) / 0.1, 0.35, 1);
           el.style.opacity = String(fade);
           el.style.pointerEvents = 'auto';
           el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          if (!el.classList.contains('is-revealed')) {
+            el.classList.add('is-revealed');
+          }
         });
       }
     };
@@ -704,6 +851,12 @@ export function FlatmatesViewport({
     };
   }, [scrollTrackRef]);
 
+  const unsettledTotal = expenses
+    .filter((e) => !e.settled)
+    .reduce((sum, e) => sum + e.amount, 0);
+  const perPersonRent = Math.round(monthlyRent * 0.39);
+  const activeQuiet = QUIET_MODES.find((m) => m.id === quietMode) ?? QUIET_MODES[0];
+
   return (
     <div className="viewport-fixed">
       <div
@@ -715,6 +868,7 @@ export function FlatmatesViewport({
       <div ref={pinLayerRef} className="pin-overlay-layer" aria-hidden={phase !== 'tour' || spinMode}>
         {ANCHOR_PINS.map((pin) => {
           const isSelected = activePin?.id === pin.id;
+
           return (
             <button
               key={pin.id}
@@ -722,16 +876,81 @@ export function FlatmatesViewport({
                 pinButtonRefs.current[pin.id] = node;
               }}
               type="button"
-              className={`anchor-pin ${isSelected ? 'is-selected' : ''}`}
+              className={`editorial-3d-btn ${pin.isHero ? 'is-hero' : ''} ${isSelected ? 'is-selected' : ''}`}
+              style={{
+                opacity: 0,
+                pointerEvents: 'none',
+                transitionDelay: `${pin.staggerIndex * 110}ms`,
+              }}
               onClick={() => onSelectPin(pin)}
-              style={{ opacity: 0, pointerEvents: 'none' }}
+              onMouseMove={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const mx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+                const my = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+                e.currentTarget.style.setProperty('--mx', mx.toFixed(2));
+                e.currentTarget.style.setProperty('--my', my.toFixed(2));
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.setProperty('--mx', '0');
+                e.currentTarget.style.setProperty('--my', '0');
+              }}
             >
-              <span className="anchor-pin__dot" />
-              <span className="anchor-pin__card">
-                <span className="anchor-pin__badge">{pin.badge}</span>
-                <span className="anchor-pin__title">{pin.title}</span>
+              <span className="editorial-3d-btn__surface has-paper-surface">
+                {pin.isHero && <TactilePaperSurface variant="dither" animated />}
+                <span className="editorial-3d-btn__grain" aria-hidden="true" />
+
+                <span className="editorial-3d-btn__inner">
+                  <span className="editorial-3d-btn__top">
+                    <span className="editorial-3d-btn__badge">{pin.badge}</span>
+                    {pin.widget === 'compatibility' && (
+                      <span className="editorial-avatar-stack" aria-hidden="true">
+                        {INITIAL_CANDIDATES.map((c) => (
+                          <span
+                            key={c.id}
+                            className="editorial-mini-avatar"
+                            style={{ backgroundColor: c.accentColor }}
+                          >
+                            {c.initials}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    {pin.widget === 'bills-groceries' && (
+                      <span className="editorial-avatar-stack" aria-hidden="true">
+                        {expenses.slice(0, 3).map((ex) => (
+                          <span
+                            key={ex.id}
+                            className="editorial-mini-avatar"
+                            style={{ backgroundColor: ex.payerColor }}
+                            title={`${ex.paidBy} paid ₹${ex.amount}`}
+                          >
+                            {ex.payerInitials}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    {pin.widget === 'rent-split' && (
+                      <span className="editorial-status-chip" style={{ borderColor: activeQuiet.accent }}>
+                        {activeQuiet.label}
+                      </span>
+                    )}
+                  </span>
+
+                  <span className="editorial-3d-btn__title">{pin.title}</span>
+
+                  <span className="editorial-3d-btn__sub">
+                    {pin.widget === 'bills-groceries'
+                      ? `₹${unsettledTotal.toLocaleString('en-IN')} shared pool · Paid by Aarav & Meera`
+                      : pin.widget === 'rent-split'
+                        ? `₹${perPersonRent.toLocaleString('en-IN')}/mo suite share · ${activeQuiet.short}`
+                        : pin.subtitle}
+                  </span>
+
+                  <span className="editorial-3d-btn__cta">{pin.ctaLabel}</span>
+                </span>
               </span>
-              <span className="anchor-pin__stem" />
+              <span className="editorial-3d-btn__stem" />
+              <span className="editorial-3d-btn__dot" />
             </button>
           );
         })}

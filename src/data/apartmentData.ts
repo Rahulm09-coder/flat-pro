@@ -6,7 +6,7 @@ export interface RoomZone {
   label: string;
   shortLabel: string;
   subtitle: string;
-  scrollTarget: number; // 0..1 on the Page Road spline
+  scrollTarget: number;
   range: [number, number];
   orbitCenter: [number, number, number];
   orbitRadius: number;
@@ -18,6 +18,7 @@ export interface CityHub {
   name: string;
   lat: number;
   lng: number;
+  flatsNum: number;
   flatsCount: string;
   highlight: string;
 }
@@ -46,6 +47,10 @@ export interface AnchorPinConfig {
   widget: PinWidgetType;
   badge: string;
   title: string;
+  subtitle: string;
+  ctaLabel: string;
+  isHero?: boolean;
+  staggerIndex: number;
   worldPos: [number, number, number];
   focusCameraPos: [number, number, number];
   focusLookAt: [number, number, number];
@@ -55,20 +60,22 @@ export interface AnchorPinConfig {
 export interface RoommateCandidate {
   id: string;
   name: string;
+  shortLabel: string;
   age: number;
+  area: string;
   role: string;
   neighbourhood: string;
   matchScore: number;
   initials: string;
   accentColor: string;
-  vibeTags: string[];
+  vibeTags: [string, string, string];
   schedule: string;
   metrics: {
     sleepSync: number;
     cleanliness: number;
+    budgetFit: number;
+    foodSync: number;
     socialEnergy: number;
-    splitFairness: number;
-    quietHours: number;
   };
   bio: string;
 }
@@ -87,6 +94,8 @@ export interface ExpenseItem {
   category: 'Groceries' | 'Utilities' | 'House Help' | 'Shared';
   amount: number;
   paidBy: string;
+  payerInitials: string;
+  payerColor: string;
   date: string;
   settled: boolean;
 }
@@ -127,7 +136,7 @@ export const ROOM_ZONES: RoomZone[] = [
     index: 2,
     label: 'The Living Room',
     shortLabel: 'Living',
-    subtitle: '94% Compatibility & shared lounge harmony',
+    subtitle: '96% Roommate Compatibility & shared lounge harmony',
     scrollTarget: 0.28,
     range: [0.17, 0.43],
     orbitCenter: [-0.35, 1.32, 1.45],
@@ -139,7 +148,7 @@ export const ROOM_ZONES: RoomZone[] = [
     index: 3,
     label: 'The Kitchen',
     shortLabel: 'Kitchen',
-    subtitle: 'Splitwise-style groceries, utility bills & chores',
+    subtitle: 'Split & Grocery Tracker + Fair daily chores',
     scrollTarget: 0.54,
     range: [0.43, 0.66],
     orbitCenter: [-1.85, 1.35, -3.75],
@@ -151,7 +160,7 @@ export const ROOM_ZONES: RoomZone[] = [
     index: 4,
     label: 'The Bedroom & Desk',
     shortLabel: 'Bedroom',
-    subtitle: 'Rent auto-split, quiet hours & guest check-ins',
+    subtitle: 'Rent auto-split & WFH Quiet Mode status',
     scrollTarget: 0.77,
     range: [0.66, 0.87],
     orbitCenter: [2.05, 1.32, -4.45],
@@ -163,7 +172,7 @@ export const ROOM_ZONES: RoomZone[] = [
     index: 5,
     label: 'The Balcony',
     shortLabel: 'Balcony',
-    subtitle: 'Golden hour over the city — your shared home, simplified',
+    subtitle: 'Live Flatmates Network across 6 Indian metros',
     scrollTarget: 0.99,
     range: [0.87, 1.0],
     orbitCenter: [0.75, 1.48, -8.55],
@@ -178,6 +187,7 @@ export const FLATMATES_CITIES: CityHub[] = [
     name: 'Bengaluru',
     lat: 12.9716,
     lng: 77.5946,
+    flatsNum: 1240,
     flatsCount: '1,240+ verified flats',
     highlight: 'Indiranagar · Koramangala · HSR',
   },
@@ -186,6 +196,7 @@ export const FLATMATES_CITIES: CityHub[] = [
     name: 'Mumbai',
     lat: 19.076,
     lng: 72.8777,
+    flatsNum: 980,
     flatsCount: '980+ verified flats',
     highlight: 'Bandra · Lower Parel · Powai',
   },
@@ -194,6 +205,7 @@ export const FLATMATES_CITIES: CityHub[] = [
     name: 'Delhi NCR',
     lat: 28.6139,
     lng: 77.209,
+    flatsNum: 860,
     flatsCount: '860+ verified flats',
     highlight: 'Hauz Khas · Cyber Hub · Noida',
   },
@@ -202,6 +214,7 @@ export const FLATMATES_CITIES: CityHub[] = [
     name: 'Pune',
     lat: 18.5204,
     lng: 73.8567,
+    flatsNum: 610,
     flatsCount: '610+ verified flats',
     highlight: 'Koregaon Park · Viman Nagar',
   },
@@ -210,6 +223,7 @@ export const FLATMATES_CITIES: CityHub[] = [
     name: 'Hyderabad',
     lat: 17.385,
     lng: 78.4867,
+    flatsNum: 540,
     flatsCount: '540+ verified flats',
     highlight: 'Jubilee Hills · Gachibowli',
   },
@@ -218,6 +232,7 @@ export const FLATMATES_CITIES: CityHub[] = [
     name: 'Chennai',
     lat: 13.0827,
     lng: 80.2707,
+    flatsNum: 410,
     flatsCount: '410+ verified flats',
     highlight: 'Adyar · Alwarpet · Anna Nagar',
   },
@@ -242,8 +257,8 @@ export const ENTRANCE_CHAPTERS: EntranceChapter[] = [
     id: 'living-reveal',
     range: [0.68, 1.0],
     timeLabel: '03 · STEP INSIDE',
-    title: 'Bills, chores & lounge rules—quietly sorted.',
-    caption: 'Scroll gently along the apartment to explore every room.',
+    title: 'Meet your matched flatmates in every room.',
+    caption: 'Scroll gently along the apartment to inspect every card.',
   },
 ];
 
@@ -252,9 +267,12 @@ export const ANCHOR_PINS: AnchorPinConfig[] = [
     id: 'pin-entry-vibe',
     zone: 'entry',
     widget: 'vibe-match',
-    badge: '01 · MATCHING',
+    badge: '01 · VIBE MATCHING',
     title: 'Find Your Vibe',
-    worldPos: [-1.62, 1.38, 6.25],
+    subtitle: '3 vetted matches nearby · Aarav, Meera & Kabir',
+    ctaLabel: 'Explore Matches →',
+    staggerIndex: 0,
+    worldPos: [-1.45, 1.48, 6.2],
     focusCameraPos: [-0.25, 1.54, 6.35],
     focusLookAt: [-1.75, 1.24, 6.2],
     zoneProgress: 0.03,
@@ -263,20 +281,27 @@ export const ANCHOR_PINS: AnchorPinConfig[] = [
     id: 'pin-living-compat',
     zone: 'living',
     widget: 'compatibility',
-    badge: '94% MATCH',
+    badge: '96% COMPATIBILITY',
     title: 'Flatmate Compatibility',
-    worldPos: [-2.15, 1.15, 1.55],
-    focusCameraPos: [0.45, 1.48, 1.85],
-    focusLookAt: [-2.25, 0.95, 1.55],
+    subtitle: 'Aarav, 22 • Indiranagar · Sleep, Cleanliness & Budget',
+    ctaLabel: 'Explore Matches →',
+    isHero: true,
+    staggerIndex: 0,
+    worldPos: [-1.95, 1.25, 1.55],
+    focusCameraPos: [0.55, 1.52, 1.75],
+    focusLookAt: [-2.08, 1.55, 1.55],
     zoneProgress: 0.28,
   },
   {
     id: 'pin-living-rules',
     zone: 'living',
     widget: 'lounge-rules',
-    badge: 'LOUNGE',
+    badge: '02 · HOUSE CHARTER',
     title: 'Shared Lounge Rules',
-    worldPos: [-0.35, 0.72, 1.45],
+    subtitle: 'Quiet 23:00 · 3/3 signed agreements',
+    ctaLabel: 'View House Rules →',
+    staggerIndex: 1,
+    worldPos: [0.05, 0.85, 1.45],
     focusCameraPos: [1.05, 1.42, 2.35],
     focusLookAt: [-0.35, 0.62, 1.45],
     zoneProgress: 0.31,
@@ -285,9 +310,12 @@ export const ANCHOR_PINS: AnchorPinConfig[] = [
     id: 'pin-kitchen-bills',
     zone: 'kitchen',
     widget: 'bills-groceries',
-    badge: 'LEDGER',
-    title: 'Bills & Groceries',
-    worldPos: [-3.15, 1.58, -4.65],
+    badge: '03 · LIVE SPLITS',
+    title: 'Split & Grocery Tracker',
+    subtitle: '₹10,020 pool · Aarav, Meera & You',
+    ctaLabel: 'Track Splits →',
+    staggerIndex: 0,
+    worldPos: [-2.95, 1.55, -4.65],
     focusCameraPos: [-1.35, 1.55, -3.55],
     focusLookAt: [-3.35, 1.45, -4.75],
     zoneProgress: 0.54,
@@ -296,9 +324,12 @@ export const ANCHOR_PINS: AnchorPinConfig[] = [
     id: 'pin-kitchen-chores',
     zone: 'kitchen',
     widget: 'chores',
-    badge: 'CHORES',
+    badge: '03 · ROTATION',
     title: "Today's Chores",
-    worldPos: [-1.45, 1.12, -3.05],
+    subtitle: '2/4 tasks done · Fair weekly sync',
+    ctaLabel: 'View Chores →',
+    staggerIndex: 1,
+    worldPos: [-1.35, 1.15, -3.05],
     focusCameraPos: [0.3, 1.5, -2.15],
     focusLookAt: [-1.5, 0.98, -3.1],
     zoneProgress: 0.51,
@@ -307,9 +338,12 @@ export const ANCHOR_PINS: AnchorPinConfig[] = [
     id: 'pin-bedroom-rent',
     zone: 'bedroom',
     widget: 'rent-split',
-    badge: 'AUTO-SPLIT',
-    title: 'Rent & Deposit Split',
-    worldPos: [3.05, 0.98, -3.85],
+    badge: '04 · AUTO-SPLIT',
+    title: 'Rent & Quiet Hours',
+    subtitle: '₹26,520/mo suite split · Deep Work Mode',
+    ctaLabel: 'Inspect Split →',
+    staggerIndex: 0,
+    worldPos: [2.85, 1.15, -3.85],
     focusCameraPos: [1.45, 1.48, -3.1],
     focusLookAt: [3.1, 0.85, -3.85],
     zoneProgress: 0.75,
@@ -318,9 +352,12 @@ export const ANCHOR_PINS: AnchorPinConfig[] = [
     id: 'pin-bedroom-quiet',
     zone: 'bedroom',
     widget: 'quiet-mode',
-    badge: 'STATUS',
+    badge: '04 · WFH / QUIET',
     title: 'Quiet Hours & Guests',
-    worldPos: [0.85, 1.18, -4.95],
+    subtitle: 'Live household boundary & guest pass',
+    ctaLabel: 'Set Quiet Mode →',
+    staggerIndex: 1,
+    worldPos: [0.88, 1.25, -4.95],
     focusCameraPos: [2.25, 1.44, -4.55],
     focusLookAt: [0.82, 1.05, -4.95],
     zoneProgress: 0.79,
@@ -329,9 +366,12 @@ export const ANCHOR_PINS: AnchorPinConfig[] = [
     id: 'pin-balcony-cta',
     zone: 'balcony',
     widget: 'balcony-cta',
-    badge: 'LIVE APP',
-    title: 'Open Flatmates Preview',
-    worldPos: [-0.75, 0.98, -8.55],
+    badge: '05 · LIVE NETWORK',
+    title: 'Live Flatmates Network',
+    subtitle: '4,640+ verified flats across 6 cities',
+    ctaLabel: 'Explore Network →',
+    staggerIndex: 0,
+    worldPos: [-0.65, 1.12, -8.55],
     focusCameraPos: [0.95, 1.54, -7.45],
     focusLookAt: [-0.75, 0.92, -8.8],
     zoneProgress: 0.97,
@@ -342,60 +382,66 @@ export const INITIAL_CANDIDATES: RoommateCandidate[] = [
   {
     id: 'aarav',
     name: 'Aarav Mehta',
-    age: 27,
+    shortLabel: 'Aarav, 22 • Indiranagar',
+    age: 22,
+    area: 'Indiranagar',
     role: 'Spatial Architect',
     neighbourhood: 'Indiranagar 100ft Rd',
-    matchScore: 94,
+    matchScore: 96,
     initials: 'AM',
-    accentColor: '#C45D3E',
-    vibeTags: ['Early Riser', 'Plant Parent', 'Home Cook', 'Quiet WFH'],
+    accentColor: '#C86D51',
+    vibeTags: ['Early Riser', 'Quiet WFH', 'Plant Parent'],
     schedule: 'Up 06:45 · Studio WFH Tue/Thu',
     metrics: {
-      sleepSync: 95,
+      sleepSync: 97,
       cleanliness: 96,
-      socialEnergy: 88,
-      splitFairness: 98,
-      quietHours: 93,
+      budgetFit: 95,
+      foodSync: 96,
+      socialEnergy: 92,
     },
     bio: 'Makes pour-over filter coffee at 7am, keeps the monstera thriving, always settles Splitwise on Sunday nights.',
   },
   {
     id: 'meera',
     name: 'Meera Nair',
-    age: 26,
+    shortLabel: 'Meera, 24 • Koramangala',
+    age: 24,
+    area: 'Koramangala',
     role: 'Product Designer',
     neighbourhood: 'Koramangala 4th Block',
-    matchScore: 91,
+    matchScore: 93,
     initials: 'MN',
     accentColor: '#6E7F68',
-    vibeTags: ['Quiet WFH', 'Vinyl & Jazz', 'Plant Parent'],
+    vibeTags: ['Quiet WFH', 'Vinyl & Chai', 'Zero Drama'],
     schedule: 'Up 07:30 · Hybrid Design Lab',
     metrics: {
-      sleepSync: 90,
-      cleanliness: 94,
-      socialEnergy: 84,
-      splitFairness: 97,
-      quietHours: 91,
+      sleepSync: 92,
+      cleanliness: 95,
+      budgetFit: 94,
+      foodSync: 91,
+      socialEnergy: 90,
     },
     bio: 'Hosts relaxed Sunday chai mornings, labels every spice jar, prefers warm ambient lamps over overhead white lights.',
   },
   {
     id: 'kabir',
     name: 'Kabir Kulkarni',
-    age: 28,
+    shortLabel: 'Kabir, 25 • Indiranagar',
+    age: 25,
+    area: 'Indiranagar',
     role: 'Sound & Product Eng',
-    neighbourhood: 'Bandra West / Bengaluru',
-    matchScore: 88,
+    neighbourhood: 'HAL 2nd Stage',
+    matchScore: 90,
     initials: 'KK',
     accentColor: '#B88A58',
-    vibeTags: ['Home Cook', 'Early Riser', 'Zero Drama'],
+    vibeTags: ['Home Cook', 'Early Riser', 'Clean Counter'],
     schedule: 'Up 07:00 · Office 4d/wk',
     metrics: {
       sleepSync: 89,
-      cleanliness: 88,
-      socialEnergy: 92,
-      splitFairness: 95,
-      quietHours: 85,
+      cleanliness: 92,
+      budgetFit: 91,
+      foodSync: 88,
+      socialEnergy: 93,
     },
     bio: 'Headphone listener during late edits, cooks phenomenal coastal curry on Fridays, loves clean kitchen counters.',
   },
@@ -439,6 +485,8 @@ export const INITIAL_EXPENSES: ExpenseItem[] = [
     category: 'Groceries',
     amount: 780,
     paidBy: 'Aarav',
+    payerInitials: 'AM',
+    payerColor: '#C86D51',
     date: 'Today',
     settled: false,
   },
@@ -448,6 +496,8 @@ export const INITIAL_EXPENSES: ExpenseItem[] = [
     category: 'Utilities',
     amount: 2640,
     paidBy: 'Meera',
+    payerInitials: 'MN',
+    payerColor: '#6E7F68',
     date: 'Yesterday',
     settled: false,
   },
@@ -457,6 +507,8 @@ export const INITIAL_EXPENSES: ExpenseItem[] = [
     category: 'House Help',
     amount: 6600,
     paidBy: 'You',
+    payerInitials: 'YU',
+    payerColor: '#1C1917',
     date: '01 Dec',
     settled: false,
   },
@@ -466,6 +518,8 @@ export const INITIAL_EXPENSES: ExpenseItem[] = [
     category: 'Utilities',
     amount: 1199,
     paidBy: 'Aarav',
+    payerInitials: 'AM',
+    payerColor: '#C86D51',
     date: '29 Nov',
     settled: true,
   },

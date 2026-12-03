@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Compass } from 'lucide-react';
 import {
+  ANCHOR_PINS,
   INITIAL_CANDIDATES,
   INITIAL_CHORES,
   INITIAL_EXPENSES,
@@ -122,6 +123,15 @@ export function App() {
     setActivePin(pin);
   }, []);
 
+  const handleSelectRoommateCard = useCallback((candidateId: string) => {
+    setSpinMode(false);
+    setAppState((prev) => ({ ...prev, selectedCandidateId: candidateId }));
+    const compatPin = ANCHOR_PINS.find((p) => p.id === 'pin-living-compat') ?? null;
+    if (compatPin) {
+      setActivePin(compatPin);
+    }
+  }, []);
+
   const appActions: FlatmatesAppActions = useMemo(
     () => ({
       onSelectCandidate: (id: string) =>
@@ -150,6 +160,8 @@ export function App() {
               category,
               amount,
               paidBy: 'You',
+              payerInitials: 'YU',
+              payerColor: '#1C1917',
               date: 'Just now',
               settled: false,
             },
@@ -188,10 +200,15 @@ export function App() {
           phase={phase}
           activePin={activePin}
           spinMode={spinMode}
+          selectedCandidateId={appState.selectedCandidateId}
+          expenses={appState.expenses}
+          monthlyRent={appState.monthlyRent}
+          quietMode={appState.quietMode}
           onPhaseChange={setPhase}
           onEntranceTick={setEntranceProgress}
           onRoadProgress={handleRoadProgress}
           onSelectPin={handleSelectPin}
+          onSelectRoommateCard={handleSelectRoommateCard}
           onSpinModeChange={setSpinMode}
           onUserScrollRelease={handleUserScrollRelease}
           onReady={handleReady}

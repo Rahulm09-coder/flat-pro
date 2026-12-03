@@ -1,7 +1,20 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { INITIAL_CANDIDATES } from '../data/apartmentData';
 import type { ProceduralTextureSet } from './textures';
+
+export interface RoommateCardSlot {
+  id: string;
+  group: THREE.Group;
+  hitMesh: THREE.Mesh;
+  basePos: THREE.Vector3;
+  baseRotY: number;
+  forwardSpring: number;
+  forwardVel: number;
+  tiltX: number;
+  tiltY: number;
+}
 
 export interface MaterialPalette {
   oakFloor: THREE.MeshStandardMaterial;
@@ -28,7 +41,7 @@ export interface MaterialPalette {
   warmBulbEmissive: THREE.MeshStandardMaterial;
   lampShade: THREE.MeshStandardMaterial;
   ceramicCream: THREE.MeshStandardMaterial;
-  wallArtMat: THREE.MeshStandardMaterial;
+  roommateCardMats: Record<string, THREE.MeshStandardMaterial>;
   skylineMat: THREE.MeshBasicMaterial;
   fridgeBody: THREE.MeshStandardMaterial;
   screenGlow: THREE.MeshStandardMaterial;
@@ -40,6 +53,7 @@ export interface ApartmentSceneRig {
   doorPivot: THREE.Group;
   stringBulbs: THREE.Mesh[];
   monsteraGroups: THREE.Group[];
+  roommateCards: RoommateCardSlot[];
   isCustomGlb: boolean;
   dispose: () => void;
 }
@@ -237,12 +251,17 @@ function createMaterials(tex: ProceduralTextureSet): MaterialPalette {
         metalness: 0.06,
       })
     ),
-    wallArtMat: track(
-      new THREE.MeshStandardMaterial({
-        map: tex.wallArt,
-        roughness: 0.72,
-        metalness: 0.0,
-      })
+    roommateCardMats: Object.fromEntries(
+      Object.entries(tex.roommateCards).map(([id, cardTex]) => [
+        id,
+        track(
+          new THREE.MeshStandardMaterial({
+            map: cardTex,
+            roughness: 0.52,
+            metalness: 0.04,
+          })
+        ),
+      ])
     ),
     skylineMat: track(
       new THREE.MeshBasicMaterial({
@@ -545,7 +564,12 @@ function buildPortalAndEntry(root: THREE.Group, mats: MaterialPalette, monsteraG
   return doorPivot;
 }
 
-function buildLivingAndDining(root: THREE.Group, mats: MaterialPalette, monsteraGroups: THREE.Group[]) {
+function buildLivingAndDining(
+  root: THREE.Group,
+  mats: MaterialPalette,
+  monsteraGroups: THREE.Group[],
+  roommateCards: RoommateCardSlot[]
+) {
   const group = new THREE.Group();
   group.name = 'LivingAndDining';
 
@@ -582,9 +606,61 @@ function buildLivingAndDining(root: THREE.Group, mats: MaterialPalette, monstera
   });
   group.add(sofa);
 
-  // Framed Architectural Wall Art Print above Sofa (x = -4.16, y = 1.92, z = 1.55)
-  addBox(group, 0.04, 1.12, 0.86, -4.16, 1.92, 1.55, mats.oakDark);
-  addBox(group, 0.02, 1.0, 0.74, -4.135, 1.92, 1.55, mats.wallArtMat, false, true);
+  // 3 Floating 3D Roommate Portrait Cards arranged in a subtle curved arc above/behind the Living Sofa
+  const arcSpecs = [
+    {
+      cand: INITIAL_CANDIDATES[1], // Meera (left wing)
+      pos: new THREE.Vector3(-2.02, 1.62, 0.42),
+      rotY: Math.PI * 0.5 - 0.24,
+      w: 0.72,
+      h: 0.96,
+    },
+    {
+      cand: INITIAL_CANDIDATES[0], // Aarav (center hero centerpiece)
+      pos: new THREE.Vector3(-2.14, 1.72, 1.55),
+      rotY: Math.PI * 0.5,
+      w: 0.84,
+      h: 1.12,
+    },
+    {
+      cand: INITIAL_CANDIDATES[2], // Kabir (right wing)
+      pos: new THREE.Vector3(-2.02, 1.62, 2.68),
+      rotY: Math.PI * 0.5 + 0.22,
+      w: 0.72,
+      h: 0.96,
+    },
+  ];
+
+  arcSpecs.forEach((spec) => {
+    const cardGroup = new THREE.Group();
+    cardGroup.position.copy(spec.pos);
+    cardGroup.rotation.y = spec.rotY;
+
+    // Warm oak card backing plate
+    addBox(cardGroup, spec.w + 0.04, spec.h + 0.04, 0.022, 0, 0, -0.012, mats.oakDark, true, true);
+    // Subtle brass corner pin trim
+    addCylinder(cardGroup, 0.016, 0.016, 0.03, 0, spec.h * 0.5 + 0.015, 0, mats.brass, 12, false);
+
+    // Front tactile portrait print face
+    const cardMat = mats.roommateCardMats[spec.cand.id] ?? mats.ceramicCream;
+    const faceMesh = new THREE.Mesh(new THREE.PlaneGeometry(spec.w, spec.h), cardMat);
+    faceMesh.position.z = 0.002;
+    faceMesh.userData.roommateId = spec.cand.id;
+    cardGroup.add(faceMesh);
+
+    group.add(cardGroup);
+    roommateCards.push({
+      id: spec.cand.id,
+      group: cardGroup,
+      hitMesh: faceMesh,
+      basePos: spec.pos.clone(),
+      baseRotY: spec.rotY,
+      forwardSpring: 0,
+      forwardVel: 0,
+      tiltX: 0,
+      tiltY: 0,
+    });
+  });
 
   // Sculptural Solid Oak Coffee Table (x = -0.35, z = 1.45)
   const coffee = new THREE.Group();
@@ -854,10 +930,11 @@ export function buildProceduralApartment(textures: ProceduralTextureSet): Apartm
 
   const mats = createMaterials(textures);
   const monsteraGroups: THREE.Group[] = [];
+  const roommateCards: RoommateCardSlot[] = [];
 
   buildStructure(root, mats);
   const doorPivot = buildPortalAndEntry(root, mats, monsteraGroups);
-  buildLivingAndDining(root, mats, monsteraGroups);
+  buildLivingAndDining(root, mats, monsteraGroups, roommateCards);
   buildKitchen(root, mats, monsteraGroups);
   buildBedroomAndDesk(root, mats, monsteraGroups);
   const stringBulbs = buildBalcony(root, mats, monsteraGroups);
@@ -867,6 +944,7 @@ export function buildProceduralApartment(textures: ProceduralTextureSet): Apartm
     doorPivot,
     stringBulbs,
     monsteraGroups,
+    roommateCards,
     isCustomGlb: false,
     dispose: () => {
       root.traverse((obj) => {

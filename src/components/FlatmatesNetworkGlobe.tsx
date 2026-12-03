@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import createGlobe, { type Globe } from 'cobe';
 import { MapPin } from 'lucide-react';
 import { FLATMATES_CITIES, type CityHub } from '../data/apartmentData';
+import { AnimatedNumber } from './AnimatedNumber';
 
 interface FlatmatesNetworkGlobeProps {
   compact?: boolean;
@@ -250,7 +251,13 @@ export function FlatmatesNetworkGlobe({ compact = false }: FlatmatesNetworkGlobe
           <div className="cobe-network-stat-pill" role="status">
             <MapPin size={12} />
             <strong>{activeStatCity.name}</strong>
-            <span>— {activeStatCity.flatsCount}</span>
+            <span>
+              —{' '}
+              <AnimatedNumber
+                value={activeStatCity.flatsNum}
+                format={(v) => `${Math.round(v).toLocaleString('en-IN')}+ verified flats`}
+              />
+            </span>
           </div>
           <div className="cobe-network-sub">{activeStatCity.highlight}</div>
         </div>

@@ -20,6 +20,7 @@ import {
   type PinWidgetType,
   type QuietModeId,
 } from '../data/apartmentData';
+import { AnimatedNumber } from './AnimatedNumber';
 
 export interface FlatmatesAppState {
   selectedCandidateId: string;
@@ -92,16 +93,15 @@ export function FlatmatesWidgetBody({ widget, state, actions }: WidgetProps) {
             const waved = state.wavedIds.includes(cand.id);
             return (
               <div key={cand.id} className="fm-candidate-row">
-                <div
-                  className="fm-avatar"
-                  style={{ backgroundColor: cand.accentColor }}
-                >
+                <div className="fm-avatar" style={{ backgroundColor: cand.accentColor }}>
                   {cand.initials}
                 </div>
                 <div className="fm-candidate-info">
                   <div className="fm-candidate-top">
-                    <strong>{cand.name}</strong>
-                    <span className="fm-score-tag">{cand.matchScore}% vibe</span>
+                    <strong>{cand.shortLabel}</strong>
+                    <span className="fm-score-tag">
+                      <AnimatedNumber value={cand.matchScore} format={(v) => `${Math.round(v)}% Match`} />
+                    </span>
                   </div>
                   <div className="fm-candidate-sub">
                     {cand.role} · {cand.schedule}
@@ -129,11 +129,11 @@ export function FlatmatesWidgetBody({ widget, state, actions }: WidgetProps) {
       INITIAL_CANDIDATES[0];
 
     const metricRows = [
-      { label: 'Sleep & Wake Rhythm', val: active.metrics.sleepSync },
-      { label: 'Kitchen Cleanliness', val: active.metrics.cleanliness },
-      { label: 'Quiet WFH Hours', val: active.metrics.quietHours },
-      { label: 'Bill Split Reliability', val: active.metrics.splitFairness },
-      { label: 'Social Hosting Fit', val: active.metrics.socialEnergy },
+      { label: 'Sleep', val: active.metrics.sleepSync },
+      { label: 'Cleanliness', val: active.metrics.cleanliness },
+      { label: 'Budget', val: active.metrics.budgetFit },
+      { label: 'Food', val: active.metrics.foodSync },
+      { label: 'Social Energy', val: active.metrics.socialEnergy },
     ];
 
     return (
@@ -146,19 +146,26 @@ export function FlatmatesWidgetBody({ widget, state, actions }: WidgetProps) {
               className={`fm-pill-tab ${cand.id === active.id ? 'is-active' : ''}`}
               onClick={() => actions.onSelectCandidate(cand.id)}
             >
-              {cand.name.split(' ')[0]} · {cand.matchScore}%
+              {cand.name.split(' ')[0]}, {cand.age} · {cand.matchScore}%
             </button>
           ))}
         </div>
 
         <div className="fm-compat-hero">
-          <div>
-            <span className="fm-mono-label">HOUSEHOLD FIT INDEX</span>
-            <div className="fm-big-stat">{active.matchScore}%</div>
+          <div className="fm-compat-left">
+            <span className="fm-mono-label">VIBE BREAKDOWN SCORE</span>
+            <div className="fm-big-stat">
+              <AnimatedNumber value={active.matchScore} format={(v) => `${Math.round(v)}%`} />
+            </div>
           </div>
           <div className="fm-compat-meta">
-            <strong>{active.name}</strong>
-            <span>{active.neighbourhood}</span>
+            <strong>{active.shortLabel}</strong>
+            <span>{active.role} · {active.neighbourhood}</span>
+            <div className="fm-vibe-mini-tags">
+              {active.vibeTags.map((t) => (
+                <span key={t}>{t}</span>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -167,7 +174,11 @@ export function FlatmatesWidgetBody({ widget, state, actions }: WidgetProps) {
             <div key={m.label} className="fm-bar-row">
               <div className="fm-bar-labels">
                 <span>{m.label}</span>
-                <span className="fm-mono-num">{m.val}%</span>
+                <AnimatedNumber
+                  value={m.val}
+                  className="fm-mono-num"
+                  format={(v) => `${Math.round(v)}%`}
+                />
               </div>
               <div className="fm-bar-track">
                 <div className="fm-bar-fill" style={{ width: `${m.val}%` }} />
@@ -230,8 +241,19 @@ export function FlatmatesWidgetBody({ widget, state, actions }: WidgetProps) {
         <div className="fm-ledger-header">
           <div>
             <span className="fm-mono-label">UNSETTLED FLAT POOL</span>
-            <div className="fm-ledger-amount">₹{unsettledTotal.toLocaleString('en-IN')}</div>
-            <span className="fm-ledger-sub">Your 1/3 share: ₹{yourShare.toLocaleString('en-IN')}</span>
+            <div className="fm-ledger-amount">
+              <AnimatedNumber
+                value={unsettledTotal}
+                format={(v) => `₹${Math.round(v).toLocaleString('en-IN')}`}
+              />
+            </div>
+            <span className="fm-ledger-sub">
+              Your 1/3 share:{' '}
+              <AnimatedNumber
+                value={yourShare}
+                format={(v) => `₹${Math.round(v).toLocaleString('en-IN')}`}
+              />
+            </span>
           </div>
           <button
             type="button"
@@ -278,11 +300,20 @@ export function FlatmatesWidgetBody({ widget, state, actions }: WidgetProps) {
         <div className="fm-stack fm-scroll-list">
           {state.expenses.map((exp) => (
             <div key={exp.id} className={`fm-expense-row ${exp.settled ? 'is-settled' : ''}`}>
-              <div>
-                <strong>{exp.title}</strong>
-                <span>
-                  {exp.category} · Paid by {exp.paidBy} · {exp.date}
+              <div className="fm-expense-left">
+                <span
+                  className="fm-payer-badge"
+                  style={{ backgroundColor: exp.payerColor }}
+                  title={`Paid by ${exp.paidBy}`}
+                >
+                  {exp.payerInitials}
                 </span>
+                <div>
+                  <strong>{exp.title}</strong>
+                  <span>
+                    {exp.category} · Paid by {exp.paidBy} · {exp.date}
+                  </span>
+                </div>
               </div>
               <div className="fm-expense-amt">
                 <strong>₹{exp.amount.toLocaleString('en-IN')}</strong>
@@ -330,12 +361,24 @@ export function FlatmatesWidgetBody({ widget, state, actions }: WidgetProps) {
 
   if (widget === 'rent-split') {
     const totalDeposit = state.monthlyRent * state.depositMonths;
+    const activeQuiet = QUIET_MODES.find((q) => q.id === state.quietMode) ?? QUIET_MODES[0];
+
     return (
       <div className="fm-widget">
+        <div className="fm-status-banner" style={{ borderLeftColor: activeQuiet.accent }}>
+          <span className="fm-mono-label">LIVE WFH &amp; QUIET STATUS</span>
+          <strong>{activeQuiet.label} · {activeQuiet.short}</strong>
+          <p>{activeQuiet.description}</p>
+        </div>
+
         <div className="fm-rent-slider-box">
           <div className="fm-bar-labels">
             <span className="fm-mono-label">MONTHLY FLAT RENT</span>
-            <strong className="fm-mono-num">₹{state.monthlyRent.toLocaleString('en-IN')}</strong>
+            <AnimatedNumber
+              value={state.monthlyRent}
+              className="fm-mono-num"
+              format={(v) => `₹${Math.round(v).toLocaleString('en-IN')}`}
+            />
           </div>
           <input
             type="range"
@@ -364,7 +407,12 @@ export function FlatmatesWidgetBody({ widget, state, actions }: WidgetProps) {
                   </span>
                 </div>
                 <div className="fm-expense-amt">
-                  <strong>₹{roomRent.toLocaleString('en-IN')}/mo</strong>
+                  <strong>
+                    <AnimatedNumber
+                      value={roomRent}
+                      format={(v) => `₹${Math.round(v).toLocaleString('en-IN')}/mo`}
+                    />
+                  </strong>
                   <span>Dep ₹{roomDep.toLocaleString('en-IN')}</span>
                 </div>
               </div>
@@ -405,7 +453,6 @@ export function FlatmatesWidgetBody({ widget, state, actions }: WidgetProps) {
     );
   }
 
-  // Balcony CTA mini preview
   return (
     <div className="fm-widget">
       <p className="fm-widget__lead">
@@ -415,7 +462,7 @@ export function FlatmatesWidgetBody({ widget, state, actions }: WidgetProps) {
       <div className="fm-balcony-mini-stats">
         <div>
           <Users size={15} />
-          <span>94% Match</span>
+          <span>96% Match</span>
         </div>
         <div>
           <ReceiptIndianRupee size={15} />

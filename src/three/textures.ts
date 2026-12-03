@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { INITIAL_CANDIDATES, type RoommateCandidate } from '../data/apartmentData';
 
 export interface ProceduralTextureSet {
   oakFloorColor: THREE.CanvasTexture;
@@ -14,7 +15,7 @@ export interface ProceduralTextureSet {
   wovenRug: THREE.CanvasTexture;
   balconyTile: THREE.CanvasTexture;
   dustParticle: THREE.CanvasTexture;
-  wallArt: THREE.Texture;
+  roommateCards: Record<string, THREE.CanvasTexture>;
   skyline: THREE.Texture;
   dispose: () => void;
 }
@@ -48,6 +49,256 @@ function configureRepeat(
   tex.repeat.set(repX, repY);
   tex.anisotropy = 8;
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function drawRoundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function createRoommatePortraitCardTexture(cand: RoommateCandidate, idx: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(512, 680);
+
+  // Warm paper card base
+  ctx.fillStyle = '#FBF8F2';
+  ctx.fillRect(0, 0, 512, 680);
+
+  // Subtle tactile paper grain
+  for (let i = 0; i < 1600; i++) {
+    const gx = ((i * 73) % 512);
+    const gy = ((i * 139) % 680);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(28, 25, 23, 0.03)' : 'rgba(200, 109, 81, 0.025)';
+    ctx.fillRect(gx, gy, 2, 2);
+  }
+
+  // Card hairline inner frame
+  ctx.strokeStyle = 'rgba(28, 25, 23, 0.16)';
+  ctx.lineWidth = 3;
+  drawRoundRect(ctx, 18, 18, 476, 644, 24);
+  ctx.stroke();
+
+  // Sunlit editorial portrait backdrop box
+  const boxX = 36;
+  const boxY = 36;
+  const boxW = 440;
+  const boxH = 385;
+  ctx.save();
+  drawRoundRect(ctx, boxX, boxY, boxW, boxH, 20);
+  ctx.clip();
+
+  const bgGrad = ctx.createLinearGradient(boxX, boxY, boxX + boxW, boxY + boxH);
+  bgGrad.addColorStop(0, '#F4EAD9');
+  bgGrad.addColorStop(0.55, '#E9D6BE');
+  bgGrad.addColorStop(1, '#DFC3A6');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+
+  // Warm late-afternoon sun arch behind portrait
+  const sunGrad = ctx.createRadialGradient(256, 210, 20, 256, 210, 210);
+  sunGrad.addColorStop(0, 'rgba(255, 232, 186, 0.92)');
+  sunGrad.addColorStop(0.6, 'rgba(232, 178, 126, 0.35)');
+  sunGrad.addColorStop(1, 'rgba(232, 178, 126, 0)');
+  ctx.fillStyle = sunGrad;
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+
+  // Architectural window shadow slant
+  ctx.fillStyle = 'rgba(28, 25, 23, 0.05)';
+  ctx.beginPath();
+  ctx.moveTo(boxX, boxY);
+  ctx.lineTo(boxX + 140, boxY);
+  ctx.lineTo(boxX + 60, boxY + boxH);
+  ctx.lineTo(boxX, boxY + boxH);
+  ctx.closePath();
+  ctx.fill();
+
+  // Stylized warm editorial roommate portrait
+  const cx = 256;
+  const skinTone = idx === 0 ? '#C98E6B' : idx === 1 ? '#BD7F5B' : '#B57956';
+  const skinShadow = idx === 0 ? '#AD7352' : idx === 1 ? '#A16646' : '#965F41';
+  const outfitColor = cand.accentColor;
+
+  // Shoulders / garment
+  ctx.fillStyle = outfitColor;
+  ctx.beginPath();
+  ctx.moveTo(cx - 135, 425);
+  ctx.bezierCurveTo(cx - 125, 315, cx - 72, 295, cx, 295);
+  ctx.bezierCurveTo(cx + 72, 295, cx + 125, 315, cx + 135, 425);
+  ctx.closePath();
+  ctx.fill();
+
+  // Collar / knit detail
+  ctx.fillStyle = '#F7F1E6';
+  ctx.beginPath();
+  ctx.ellipse(cx, 304, 38, 18, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Neck
+  ctx.fillStyle = skinShadow;
+  ctx.fillRect(cx - 21, 255, 42, 52);
+
+  // Back hair for Meera (idx === 1)
+  if (idx === 1) {
+    ctx.fillStyle = '#231D1A';
+    ctx.beginPath();
+    ctx.ellipse(cx, 200, 74, 92, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Head
+  ctx.fillStyle = skinTone;
+  ctx.beginPath();
+  ctx.ellipse(cx, 198, 56, 68, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Warm facial shading & expression
+  ctx.strokeStyle = '#3B2820';
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  // Eyes
+  ctx.fillStyle = '#241B17';
+  ctx.beginPath();
+  ctx.arc(cx - 20, 196, 4.2, 0, Math.PI * 2);
+  ctx.arc(cx + 20, 196, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+  // Eyebrows
+  ctx.beginPath();
+  ctx.moveTo(cx - 31, 182);
+  ctx.quadraticCurveTo(cx - 20, 177, cx - 10, 182);
+  ctx.moveTo(cx + 10, 182);
+  ctx.quadraticCurveTo(cx + 20, 177, cx + 31, 182);
+  ctx.stroke();
+  // Subtle warm smile
+  ctx.beginPath();
+  ctx.arc(cx, 218, 15, 0.2, Math.PI - 0.2);
+  ctx.stroke();
+
+  // Distinct roommate signature styling
+  ctx.fillStyle = '#1E1A17';
+  if (idx === 0) {
+    // Aarav: wavy textured hair + round architectural glasses
+    ctx.beginPath();
+    ctx.arc(cx, 168, 58, Math.PI, 0);
+    ctx.quadraticCurveTo(cx + 50, 134, cx + 8, 132);
+    ctx.quadraticCurveTo(cx - 46, 128, cx - 58, 168);
+    ctx.fill();
+    ctx.strokeStyle = '#1C1917';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(cx - 20, 196, 13, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx + 20, 196, 13, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - 7, 196);
+    ctx.lineTo(cx + 7, 196);
+    ctx.stroke();
+  } else if (idx === 1) {
+    // Meera: sleek side-parted hair + gold hoop accents
+    ctx.beginPath();
+    ctx.arc(cx, 174, 59, Math.PI, 0);
+    ctx.fill();
+    ctx.strokeStyle = '#C99D5B';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx - 56, 224, 9, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx + 56, 224, 9, 0, Math.PI * 2);
+    ctx.stroke();
+  } else {
+    // Kabir: clean fade + warm brass/charcoal studio headphones around neck
+    ctx.beginPath();
+    ctx.arc(cx, 172, 57, Math.PI, 0);
+    ctx.fill();
+    ctx.strokeStyle = '#23201E';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.arc(cx, 286, 48, 0.25, Math.PI - 0.25);
+    ctx.stroke();
+    ctx.fillStyle = '#C99D5B';
+    ctx.fillRect(cx - 52, 294, 18, 28);
+    ctx.fillRect(cx + 34, 294, 18, 28);
+  }
+
+  ctx.restore();
+
+  // Compatibility Badge top-right inside portrait frame
+  drawRoundRect(ctx, 314, 52, 146, 44, 22);
+  ctx.fillStyle = '#C86D51';
+  ctx.fill();
+  ctx.fillStyle = '#FBF8F2';
+  ctx.font = '600 22px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`${cand.matchScore}% Match`, 387, 74);
+
+  // Roommate Name, Age & Area (serif + clean sans)
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#1C1917';
+  ctx.font = '400 36px "Instrument Serif", Georgia, serif';
+  ctx.fillText(cand.shortLabel, 36, 474);
+
+  ctx.fillStyle = '#5C534A';
+  ctx.font = '500 20px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(`${cand.role} · ${cand.schedule}`, 36, 512);
+
+  // Divider hairline
+  ctx.strokeStyle = 'rgba(28, 25, 23, 0.14)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(36, 536);
+  ctx.lineTo(476, 536);
+  ctx.stroke();
+
+  // 3 Lifestyle Vibe Tags along bottom
+  let tagX = 36;
+  const tagY = 562;
+  ctx.font = '600 17px "Plus Jakarta Sans", sans-serif';
+  cand.vibeTags.slice(0, 3).forEach((tag) => {
+    const textW = ctx.measureText(tag).width;
+    const pillW = textW + 26;
+    drawRoundRect(ctx, tagX, tagY, pillW, 38, 19);
+    ctx.fillStyle = '#F3ECE0';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(28, 25, 23, 0.18)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#1C1917';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tag, tagX + 13, tagY + 19);
+    tagX += pillW + 10;
+  });
+
+  // Subtle interactive prompt footer
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#C86D51';
+  ctx.font = '600 15px "JetBrains Mono", monospace';
+  ctx.fillText('TAP PORTRAIT TO INSPECT VIBE ->', 36, 636);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }
@@ -306,21 +557,22 @@ export function createApartmentTextures(): ProceduralTextureSet {
   const dustParticle = new THREE.CanvasTexture(dustC);
   disposables.push(dustParticle);
 
-  // 10. Loaded Generated Artwork & Photorealistic Golden-Hour Skyline
+  // 10. Roommate Portrait Cards + Photorealistic Golden-Hour Skyline
   const loader = new THREE.TextureLoader();
 
-  const wallArt = loader.load('/assets/wall-art-arch.jpg', (t) => {
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
+  const roommateCards: Record<string, THREE.CanvasTexture> = {};
+  INITIAL_CANDIDATES.forEach((cand, idx) => {
+    const cardTex = createRoommatePortraitCardTexture(cand, idx);
+    roommateCards[cand.id] = cardTex;
+    disposables.push(cardTex);
   });
-  wallArt.colorSpace = THREE.SRGBColorSpace;
 
   const skyline = loader.load('/assets/skyline-golden-hour.jpg', (t) => {
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
   });
   skyline.colorSpace = THREE.SRGBColorSpace;
-  disposables.push(wallArt, skyline);
+  disposables.push(skyline);
 
   return {
     oakFloorColor,
@@ -336,7 +588,7 @@ export function createApartmentTextures(): ProceduralTextureSet {
     wovenRug,
     balconyTile,
     dustParticle,
-    wallArt,
+    roommateCards,
     skyline,
     dispose: () => {
       disposables.forEach((t) => t.dispose());
